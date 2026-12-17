@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private String query = "";
     private LinearLayout content;
     private LinearLayout tabBar;
+    private TextView statsView;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -66,8 +67,11 @@ public class MainActivity extends Activity {
         title.setPadding(dp(18), dp(18), dp(18), dp(2));
         root.addView(title);
         TextView sub = tv("Banyak akun, sesi terpisah, sekali login tetap login.", 13, MUTED, false);
-        sub.setPadding(dp(18), 0, dp(18), dp(10));
+        sub.setPadding(dp(18), 0, dp(18), dp(4));
         root.addView(sub);
+        statsView = tv("", 12, TEAL, true);
+        statsView.setPadding(dp(18), 0, dp(18), dp(10));
+        root.addView(statsView);
 
         if (!WebActivity.profileSupported()) {
             TextView warn = tv("Catatan: WebView di HP ini belum mendukung profil terpisah. "
@@ -130,11 +134,23 @@ public class MainActivity extends Activity {
             JSONObject a = accounts.optJSONObject(i);
             if (a != null && serviceName.equals(a.optString("service"))) out.add(a);
         }
-        out.sort((x, y) -> Boolean.compare(y.optBoolean("fav"), x.optBoolean("fav")));
+        out.sort((x, y) -> {
+            int f = Boolean.compare(y.optBoolean("fav"), x.optBoolean("fav"));
+            if (f != 0) return f;
+            return Long.compare(y.optLong("lastOpened"), x.optLong("lastOpened"));
+        });
         return out;
     }
 
     private void render() {
+        if (statsView != null) {
+            int fav = 0;
+            for (int i = 0; i < accounts.length(); i++) {
+                JSONObject a = accounts.optJSONObject(i);
+                if (a != null && a.optBoolean("fav")) fav++;
+            }
+            statsView.setText(accounts.length() + " akun tersimpan  ·  " + fav + " favorit  ·  16 layanan");
+        }
         tabBar.removeAllViews();
         for (int i = 0; i < CATEGORIES.length; i++) {
             final int idx = i;
@@ -163,6 +179,12 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(round(CARD, 16));
             row.setPadding(dp(16), dp(14), dp(12), dp(14));
+            TextView avatar = tv(name.substring(0, 1), 18, Color.WHITE, true);
+            avatar.setGravity(Gravity.CENTER);
+            avatar.setBackground(round(TEAL, 24));
+            LinearLayout.LayoutParams av = new LinearLayout.LayoutParams(dp(48), dp(48));
+            av.setMargins(0, 0, dp(12), 0);
+            row.addView(avatar, av);
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
             texts.addView(tv(name, 17, TEXT, true));
@@ -261,6 +283,9 @@ public class MainActivity extends Activity {
         card.addView(top);
 
         if (showService) card.addView(tv(a.optString("service"), 12, MUTED, false));
+        long last = a.optLong("lastOpened");
+        card.addView(tv(last > 0 ? "Terakhir dibuka " + ago(last) : "Belum pernah dibuka",
+            11, last > 0 ? TEAL : MUTED, false));
 
         Button open = new Button(this);
         open.setText("BUKA");
@@ -270,6 +295,8 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(10), 0, 0);
         open.setOnClickListener(v -> {
+            try { a.put("lastOpened", System.currentTimeMillis()); } catch (Exception ignored) {}
+            save();
             Intent it = new Intent(this, WebActivity.class);
             it.putExtra("id", a.optString("id"));
             it.putExtra("name", a.optString("name"));
@@ -278,6 +305,10 @@ public class MainActivity extends Activity {
             startActivity(it);
         });
         card.addView(open, lp);
+        card.setAlpha(0f);
+        card.setTranslationY(dp(14));
+        card.animate().alpha(1f).translationY(0f).setDuration(260).start();
+        card.setOnLongClickListener(v -> { accountMenu(a); return true; });
         return card;
     }
 
@@ -363,6 +394,14 @@ public class MainActivity extends Activity {
             .show();
     }
 
+    private String ago(long t) {
+        long m = (System.currentTimeMillis() - t) / 60000;
+        if (m < 1) return "baru saja";
+        if (m < 60) return m + " menit lalu";
+        long h = m / 60;
+        if (h < 24) return h + " jam lalu";
+        return (h / 24) + " hari lalu";
+    }
     private TextView tv(String s, int sp, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s);
